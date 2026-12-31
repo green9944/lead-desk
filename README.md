@@ -1,0 +1,36 @@
+# Lead desk · L&R Renewables
+
+Tracks leads from first enquiry to deal: queues, calls, callbacks, sales visits, rep rotas, reports and ad spend.
+It began as a single-browser trial built in ChatGPT. This version has logins and one shared database.
+
+## How it is built
+
+Plain HTML, CSS and JavaScript on Vercel with no build step, and Supabase for logins and data. Same approach as the Vans hub.
+
+| File | What it does |
+| --- | --- |
+| `app.js` | Screens and forms |
+| `model.js` | The rules: bookings, clashes, reports, validation. No browser code, so it is tested on its own |
+| `store.js` | Keeps the browser in step with the database |
+| `migrations/` | Database setup, in order |
+| `supabase/functions/staff` | Lets an admin add, reset and remove logins |
+| `supabase/functions/intake` | Receives leads from the Google Sheet |
+| `sheet/send-to-lead-desk.gs` | The script that goes in the Google Sheet |
+
+**Saving.** Every save carries the revision the browser last saw. If somebody else saved first, the database refuses it, the browser
+fetches the newer data and applies the edit again. That is what stops two people booking the same rep at the same time.
+
+**Sheet leads** are only ever added. A lead the app already has is ignored, so changes made in the app are never overwritten, and
+later edits in the sheet do not reach the app. They can lack a postcode, visit time, rep or sale date (`work.imported`).
+
+## Setting up
+
+1. Run `migrations/0001_init.sql` on a new Supabase project. Turn off public sign-ups.
+2. Create the first login in Supabase Auth, then `insert into staff (email, name, role) values ('…', '…', 'admin')`.
+3. Deploy both edge functions with JWT verification off (each checks its caller itself). Set the secret `INTAKE_KEY` to 32+ random characters.
+4. In Vercel set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
+5. Add the sheet script and follow the note at the top of it.
+
+## Tests
+
+`npm test`. Never put real customer details in this repository.

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex">
+<title>Lead desk | L&amp;R Renewables</title>
+<link rel="icon" href="/icons/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Lead desk">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/vendor/supabase.js"></script>
+<script defer src="/model.js"></script>
+<script defer src="/store.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<div id="login" class="gate" hidden>
+  <form id="login-form" class="panel stack">
+    <div class="brand"><div class="mark" aria-hidden="true">LR</div><div><strong>L&amp;R Renewables</strong><small>Lead desk</small></div></div>
+    <h1>Sign in</h1>
+    <label>Email<input name="email" type="email" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <p id="login-message" class="statusline" role="alert"></p>
+    <button type="submit" class="primary">Sign in</button>
+    <p class="small muted">Forgotten your password? Ask an admin for a new one.</p>
+  </form>
+</div>
+<div id="noaccess" class="gate" hidden><div class="panel stack"><h1>Lead desk</h1><p id="noaccess-message"></p><button type="button" data-action="signout">Sign out</button></div></div>
+<div id="app" hidden>
+<a class="skip" href="#main">Skip to content</a>
+<div class="layout">
+  <aside>
+    <div class="brand"><div class="mark" aria-hidden="true">LR</div><div><strong>L&amp;R Renewables</strong><small>Lead desk</small></div></div>
+    <nav id="nav" aria-label="Lead desk"></nav>
+  </aside>
+  <main id="main">
+    <header class="top"><span id="today"></span><div class="top-actions"><button type="button" id="alerts" data-action="alerts" class="secondary"></button><span id="who"></span><button type="button" data-action="signout" class="secondary">Sign out</button></div></header>
+    <div id="view"></div>
+  </main>
+</div>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
