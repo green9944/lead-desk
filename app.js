@@ -15,7 +15,7 @@ const range = (a,b) => a===b ? fmt(a,true) : fmt(a)+' – '+fmt(b,true);
 const today = () => M.london().date;
 let sb, store, me, state;
 let page = location.hash === '#calendar' ? 'Calendar' : 'Dashboard';
-let search = '', postcodeSearch = '', leadOrder = 'newest', salesOrigin = '', agendaDate = today(), toastTimer;
+let search = '', postcodeSearch = '', leadOrder = 'newest', dateFrom = '', dateTo = '', installYear = '', salesOrigin = '', agendaDate = today(), toastTimer;
 const adsMonth=M.periods(today())[2];
 let adsFrom=adsMonth.start, adsTo=today(), adsQuery='';
 let calendarMode='day', fullDay=false, monthCursor='';
@@ -47,7 +47,8 @@ function change(fn, message, {refresh=true}={}) {
   const run=saving.then(()=>commit(fn));
   saving=run.catch(()=>{});
   return run.then(()=>{
-    if(refresh) render(); else renderNav();
+    if(refresh) {const scroll=$('.sheet-scroll')?.scrollTop;render();if(scroll&&$('.sheet-scroll'))$('.sheet-scroll').scrollTop=scroll;}
+    else renderNav();
     if(message) notify(message);
   });
 }
@@ -84,8 +85,9 @@ function sync() {
 }
 function refreshView() {
   const list=$('#list'), focus=document.activeElement;
-  if(focus?.matches('#ads-query')) {renderNav();$('#ads-marketing-rows').innerHTML=marketingRows();}
-  else if(list&&focus?.matches('#search,#postcode-search,[name=leadOrder]')) {renderNav();list.innerHTML=listRows();}
+  if(floating) {renderNav();floating.stale=true;}
+  else if(focus?.matches('#ads-query')) {renderNav();$('#ads-marketing-rows').innerHTML=marketingRows();}
+  else if(list&&focus?.matches('#search,#postcode-search,[name=leadOrder],.date-field')) {renderNav();list.innerHTML=listRows();}
   else if(!dialog.open&&focus?.matches('#view input,#view select,#view textarea')) renderNav();
   else {const scroll=$('.sheet-scroll')?.scrollTop;render();if(scroll&&$('.sheet-scroll'))$('.sheet-scroll').scrollTop=scroll;}
 }
@@ -352,15 +354,106 @@ function submitted(x, full=false) {
   const date=full?fmt(x.source.received,true):x.source.received.split('-').reverse().join('/');
   return `<time datetime="${esc(x.source.receivedAt||x.source.received)}" ${time?'':'title="Submission time unavailable"'}>${date}${time?' · '+time:' · —'}</time>`;
 }
+const hasEnquiry = x => Boolean(x.source.issue||x.source.subject||x.source.details);
+const enquiryCell = x => hasEnquiry(x)?`<button type="button" class="cell-button" data-action="enquiry" data-id="${esc(x.id)}" aria-haspopup="dialog" title="Read the full enquiry">${esc(x.source.issue||x.source.subject||'View form')}</button>`:'—';
+function installedCell(x) {
+  const label=esc(M.installed(x)?.label||'');
+  return x.work.status==='Trash'?label:`<button type="button" class="cell-button installed-cell" data-action="installed-edit" data-id="${esc(x.id)}" data-from="table" aria-label="${label?'Installed '+label+', edit':'Add installation year'}" title="${label?'Edit':'Add'} installation year">${label}</button>`;
+}
+const original = a => a.details ? `<details><summary>Everything on the original form</summary><p class="wrap small">${esc(a.details)}</p></details>` : '';
+function enquiry(x) {
+  const a=x.source;
+  modal('Enquiry · '+customer(x),`<div class="stack" data-dismiss><div class="row">${sourcePill(x)}<span class="small muted">${submitted(x,true)}</span></div>
+    ${a.subject?`<h3>${esc(a.subject)}</h3>`:''}${a.issue?`<p class="wrap">${esc(a.issue)}</p>`:''}${original(a)}
+    <div class="modal-actions">${button('detail','Open lead',x.id)}${button('close','Close')}</div></div>`);
+}
+function installedForm(x,from) {
+  const now=M.installed(x), typed=x.work.installed, said=M.installedFromLead(x), answer=M.installAnswer(x);
+  modal('Installation year · '+customer(x),`<form class="stack" data-form="installed" data-id="${esc(x.id)}" data-from="${esc(from)}">
+    ${answer||said?`<p class="hint">The customer’s answer: ${esc(answer||said.label)}</p>`:''}
+    ${nameField('Year installed','year',now&&now.lo===now.hi?now.lo:'','inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="YYYY" autocomplete="off" title="Four digits, for example 2014"')}
+    <p class="small muted">Saving replaces what the list shows. Leave it blank to show nothing.</p>
+    <p class="statusline" role="alert"></p><div class="modal-actions">${from==='table'?button('close','Cancel'):back(x.id)}
+    ${typed!==undefined&&said?'<button name="intent" value="Original">Use the customer’s answer</button>':''}${submit('Save year')}</div></form>`);
+  dialog.querySelector('[name=year]').focus();
+}
+const dmy = d => d.split('-').reverse().join('/');
+const calendarIcon = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="11.5" rx="2"/><path d="M1.75 6.5h12.5M5 1v3M11 1v3"/></svg>';
+const dateText = d => `<span${d?'':' class="unset"'}>${d?dmy(d):'DD/MM/YYYY'}</span>${calendarIcon}`;
+const dateField = (label,id,d) => `<label class="date-label">${label}<button type="button" class="date-field" data-action="float" data-id="${id}" aria-haspopup="dialog" aria-label="${label}, ${d?dmy(d):'not set'}">${dateText(d)}</button></label>`;
+// One small pop-up, drawn over the page so nothing underneath moves: a calendar for either date, or the Installed menu.
+let floating=null;
+const floatAnchor = () => floating.anchor?.isConnected?floating.anchor:view.querySelector(`[data-action=float][data-id="${floating.kind}"]`);
+function openFloat(kind,anchor) {
+  if(floating?.kind===kind) return closeFloat(true);
+  closeFloat();
+  const el=document.createElement('div');
+  el.id='floating';el.className='panel floating';
+  el.setAttribute('role','dialog');
+  el.setAttribute('aria-label',kind==='start'?'Choose start date':kind==='end'?'Choose end date':'Sort and filter by installation year');
+  document.body.append(el);
+  floating={kind,el,anchor,month:(kind==='start'?dateFrom||dateTo:dateTo||dateFrom).slice(0,7)||today().slice(0,7)};
+  drawFloat();
+  (el.querySelector('[aria-pressed=true]')||el.querySelector('[aria-current=date]:not(:disabled)')||el.querySelector('button,select')).focus({preventScroll:true});
+}
+function closeFloat(refocus=false) {
+  if(!floating) return;
+  const {el,stale}=floating, anchor=refocus&&floatAnchor();
+  floating=null;el.remove();
+  if(anchor) anchor.focus({preventScroll:true});
+  if(stale) refreshView();
+}
+function drawFloat() {
+  const {kind,el}=floating;
+  el.innerHTML=kind==='installed'?installedMenu():datePicker(kind,floating.month);
+  const a=floatAnchor().getBoundingClientRect(), b=el.getBoundingClientRect(), gap=6;
+  el.style.left=Math.max(gap,Math.min(a.left,document.documentElement.clientWidth-b.width-gap))+'px';
+  el.style.top=(a.bottom+gap+b.height<=innerHeight||a.top<b.height+gap?Math.max(gap,Math.min(a.bottom+gap,innerHeight-b.height-gap)):a.top-b.height-gap)+'px';
+}
+function datePicker(kind,month) {
+  const first=month+'-01', days=Number(M.periods(first)[2].end.slice(-2)), offset=(new Date(first+'T12:00:00Z').getUTCDay()+6)%7;
+  const chosen=kind==='start'?dateFrom:dateTo, year=Number(month.slice(0,4));
+  const thisYear=Number(today().slice(0,4)), from=Math.min(year,thisYear,...state.items.map(x=>Number(x.source.received.slice(0,4))));
+  const blocked=d=>kind==='start'?dateTo&&d>dateTo:dateFrom&&d<dateFrom;
+  const names=Array.from({length:12},(_,i)=>new Intl.DateTimeFormat('en-GB',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2026,i,1))));
+  const step=(label,to,sign)=>`<button type="button" data-action="float-month" data-id="${to}" aria-label="${label}" ${Number(to.slice(0,4))<from||Number(to.slice(0,4))>Math.max(year,thisYear)?'disabled':''}>${sign}</button>`;
+  return `<div class="float-head">${step('Previous month',M.add(first,-1).slice(0,7),'‹')}
+    <select name="floatMonth" aria-label="Month">${names.map((n,i)=>option(String(i+1).padStart(2,'0'),n,month.slice(5))).join('')}</select>
+    <select name="floatYear" aria-label="Year">${Array.from({length:Math.max(year,thisYear)-from+1},(_,i)=>option(String(from+i),String(from+i),String(year))).join('')}</select>
+    ${step('Next month',M.add(first,days).slice(0,7),'›')}</div>
+    <div class="month-grid">${['Mo','Tu','We','Th','Fr','Sa','Su'].map(d=>`<span class="small muted">${d}</span>`).join('')}${'<span></span>'.repeat(offset)}
+    ${Array.from({length:days},(_,i)=>{
+      const d=M.add(first,i);
+      return `<button type="button" data-action="float-date" data-id="${d}" aria-label="${fmt(d,true)}" aria-pressed="${d===chosen}" ${d===today()?'aria-current="date"':''} ${blocked(d)?'disabled':''}>${i+1}</button>`;
+    }).join('')}</div>
+    <div class="float-foot">${dateFrom||dateTo?button('dates-clear','Clear both dates','','link'):''}${button('close-float','Close','','link')}</div>`;
+}
+function installedMenu() {
+  const now=Number(today().slice(0,4)), known=queue(page).map(M.installed).filter(i=>i&&i.lo);
+  const from=Math.min(now,...known.map(i=>i.lo));
+  return `<div class="stack">${selectField('Show','floatInstalled',option('','All years',installYear)+option('none','Not recorded',installYear)+
+      Array.from({length:now-from+1},(_,i)=>String(now-i)).map(y=>option(y,y,installYear)).join(''))}
+    <p class="small muted">A year also finds customers who gave a range that covers it.</p>
+    <div class="row">${button('float-sort','Newest first','installed-new',leadOrder==='installed-new'?'primary':'')}${button('float-sort','Oldest first','installed-old',leadOrder==='installed-old'?'primary':'')}</div>
+    <div class="float-foot">${installYear?button('year-clear','Clear year','','link'):''}${button('close-float','Close','','link')}</div></div>`;
+}
+function filtersChanged() {
+  for(const [kind,label,d] of [['start','Start date',dateFrom],['end','End date',dateTo]]) {
+    const b=view.querySelector(`[data-action=float][data-id=${kind}]`);
+    if(b) {b.innerHTML=dateText(d);b.setAttribute('aria-label',label+', '+(d?dmy(d):'not set'));}
+  }
+  const sort=view.querySelector('[name=leadOrder]');
+  if(sort) sort.value=leadOrder;
+  if($('#list')) $('#list').innerHTML=listRows();
+}
 function leadTable(rows) {
-  if (!rows.length) return empty('No matching leads in this queue.');
   const doubled=M.duplicateIds(state);
-  return `<div class="table-scroll sheet-scroll" tabindex="0" aria-label="Lead table"><table class="lead-sheet"><thead><tr><th scope="col">Submitted (UK)</th><th scope="col">Customer</th><th scope="col">Postcode</th><th scope="col">Telephone</th><th scope="col">Source</th><th scope="col">Enquiry</th><th scope="col">Status</th><th scope="col">Activity</th><th scope="col">Action</th></tr></thead><tbody>
-  ${rows.map(x=>{
+  return `<div class="table-scroll sheet-scroll" tabindex="0" aria-label="Lead table"><table class="lead-sheet"><thead><tr><th scope="col">Submitted (UK)</th><th scope="col">Customer</th><th scope="col">Postcode</th><th scope="col">Telephone</th><th scope="col">Source</th><th scope="col">Enquiry</th><th scope="col"><button type="button" class="col-menu${installYear||leadOrder.startsWith('installed')?' on':''}" data-action="float" data-id="installed" aria-haspopup="dialog" title="Sort or filter by installation year">Installed <span aria-hidden="true">▾</span></button></th><th scope="col">Status</th><th scope="col">Activity</th><th scope="col">Action</th></tr></thead><tbody>
+  ${rows.length?'':'<tr><td colspan="10" class="empty">No matching leads in this queue.</td></tr>'}${rows.map(x=>{
     const a=x.source,w=x.work,d=M.due(w.callback);
     const activity=w.status==='Deal'&&w.sale ? `${money(w.sale.value)} · ${w.sale.date?fmt(w.sale.date):'date not set'} · ${esc(seller(x,w.sale.rep))}`:
       w.status==='Booked'?appointmentLabel(x)||dayOnly(x)||'No visit date recorded':esc(callSummary(x));
-    return `<tr><td class="submitted">${submitted(x)}</td><td>${button('detail',esc(customer(x)),x.id,'link')}</td><td>${esc(a.postcode)}</td><td class="telephone">${esc(M.phone(a.phone)||'—')}</td><td>${sourcePill(x)}</td><td class="clip" title="${esc(a.issue)}">${esc(a.issue||'—')}</td><td>${pill(w.status)} ${page==='In house'?'':housePill(x)} ${inbound(x)?pill('Called us','amber'):''} ${doubled.has(x.id)?pill('Duplicate?','amber'):''} ${w.status==='Follow-up'&&d?pill(d,d==='Overdue'?'red':'amber'):''}</td>
+    return `<tr><td class="submitted">${submitted(x)}</td><td>${button('detail',esc(customer(x)),x.id,'link')}</td><td>${esc(a.postcode)}</td><td class="telephone">${esc(M.phone(a.phone)||'—')}</td><td>${sourcePill(x)}</td><td>${enquiryCell(x)}</td><td>${installedCell(x)}</td><td>${pill(w.status)} ${page==='In house'?'':housePill(x)} ${inbound(x)?pill('Called us','amber'):''} ${doubled.has(x.id)?pill('Duplicate?','amber'):''} ${w.status==='Follow-up'&&d?pill(d,d==='Overdue'?'red':'amber'):''}</td>
     <td title="${esc(w.calls.map(c=>when(c.at)+' '+c.outcome).join('\n'))}">${activity}${w.status==='Follow-up'&&w.callback?' · '+fmt(w.callback.date)+(w.callback.time?' '+esc(w.callback.time):''):''}</td><td>${w.status==='Trash'?button('restore','Restore',x.id):button('call','Log call',x.id)+(w.inHouse||['Dead','Deal'].includes(w.status)?'':' '+houseButton(x))}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
@@ -369,13 +462,14 @@ function list() {
   return header(page,descriptions[page]||'',page==='Booked'?button('external','Add external appointment','','primary'):page==='Trash'?'':button('lead-new','Add lead','','primary'))+
     `<div class="filters queue-filters">${nameField('Find postcode','postcodeSearch',postcodeSearch,'id="postcode-search" type="search" placeholder="e.g. EH3 9DR" autocomplete="off"')}
     ${nameField('Search leads','search',search,'id="search" type="search" placeholder="Name, phone or email"')}
-    ${selectField('Sort by','leadOrder',option('newest','Newest submitted first',leadOrder)+option('postcode','Postcode A–Z',leadOrder))}
+    ${selectField('Sort by','leadOrder',option('newest','Newest submitted first',leadOrder)+option('postcode','Postcode A–Z',leadOrder)+option('installed-new','Installed: newest first',leadOrder)+option('installed-old','Installed: oldest first',leadOrder))}
+    ${dateField('Start date','start',dateFrom)}${dateField('End date','end',dateTo)}
     </div><div id="list">${listRows()}</div>`;
 }
 function listRows() {
   const all=queue(page);
-  const rows=M.sortLeads(M.findPostcode(all,postcodeSearch).filter(x=>matches(x,search.trim())),leadOrder);
-  const count=`<p class="small muted result-count" role="status">${rows.length} of ${all.length} records</p>`;
+  const rows=M.sortLeads(M.filterLeads(M.findPostcode(all,postcodeSearch),{from:dateFrom,to:dateTo,year:installYear}).filter(x=>matches(x,search.trim())),leadOrder);
+  const count=`<p class="small muted result-count" role="status">${rows.length} of ${all.length} records${dateFrom||dateTo?' · '+button('dates-clear','Clear dates','','link'):''}${installYear?` · Installed: ${installYear==='none'?'not recorded':installYear} ${button('year-clear','Clear year','','link')}`:''}</p>`;
   if (page!=='Booked' || !rows.length) return count+leadTable(rows);
   // Today onwards first, then visits with no date, then past visits, latest first.
   const now=today(), group=d=>!d?1:d>=now?0:2;
@@ -457,7 +551,7 @@ function readService(data) {
   return value;
 }
 function render() {
-  hideLeadPreview();
+  hideLeadPreview();closeFloat();
   renderNav();
   view.innerHTML=page==='Dashboard'?dashboard():page==='Reports'?reports():page==='Ads data'?adsData():page==='Calendar'?calendar():page==='Settings'?settings():list();
   if(page==='Settings'&&me.role==='admin') loadLogins();
@@ -476,7 +570,7 @@ function detail(x) {
     <div><h3>Postcode</h3><p>${esc(a.postcode||'—')}</p></div><div><h3>Submitted (UK)</h3><p>${x.origin==='Tracker'?submitted(x,true):'Manual appointment'}</p></div>
     <div><h3>Phone</h3><p>${a.phone?`<a href="tel:${esc(a.phone.replace(/[^+\d]/g,''))}">${esc(a.phone)}</a>`:'—'}</p></div><div><h3>Email</h3><p>${a.email?`<a href="mailto:${esc(a.email)}">${esc(a.email)}</a>`:'—'}</p></div></div>
     ${a.subject?`<h3>${esc(a.subject)}</h3>`:''}${a.issue?`<p class="wrap">${esc(a.issue)}</p>`:''}
-    ${a.details?`<details><summary>Everything on the original form</summary><p class="wrap small">${esc(a.details)}</p></details>`:''}
+    ${original(a)}
     ${dayOnly(x)&&w.status==='Booked'?`<p class="hint">${esc(dayOnly(x))}. Use Book appointment to put it in the calendar.</p>`:''}
     ${x.origin==='Tracker'?selectField('Region (manual classification)','region',option('Other','Rest of UK',a.region)+option('Scotland','Scotland',a.region),`data-id="${esc(x.id)}" ${trashed?'disabled':''}`):''}</section>
     ${!trashed?`<div class="row">${button('call','Log call',x.id,'primary')}${button('booking',next?.state==='Scheduled'?'Reschedule':w.inHouse?'Book with a rep':'Book appointment',x.id)}${button('sale',w.sale?'Edit sale':'Record deal',x.id)}${['Dead','Deal'].includes(w.status)?'':w.inHouse?button('house-off','Back to rep leads',x.id):houseButton(x,'Work in house')}
@@ -486,7 +580,9 @@ function detail(x) {
     <p class="small muted">Booking created ${when(next.created)} · ${esc(named('bookers',next.booker))}</p>
     ${!trashed&&next.state==='Scheduled'?`<div class="row">${button('end','Cancel appointment',x.id)}${button('end','Mark no-show',x.id)}</div>`:''}</section>`:''}
     <section class="panel stack"><div class="row between"><div><h3>${w.sale?'Service purchased':'Service requested'}</h3><p>${esc(w.service||'Not recorded')}</p></div>
-    ${trashed?'':button('service-edit','Edit service',x.id)}</div></section>
+    ${trashed?'':button('service-edit','Edit service',x.id)}</div>
+    <div class="row between"><div><h3>Installed</h3><p>${esc(M.installed(x)?.label||'Not recorded')}</p></div>
+    ${trashed?'':button('installed-edit','Edit year',x.id)}</div></section>
     ${w.sale?`<section class="panel"><h3>Sale</h3><p>${money(w.sale.value)} · ${w.sale.date?fmt(w.sale.date,true):'Sale date not set, so it is missing from the sales totals'} · ${esc(seller(x,w.sale.rep))} · ${sourcePill(x)}</p></section>`:''}
     <section class="panel stack"><h3>Working notes</h3>${trashed?`<p class="wrap">${esc(w.notes||'No notes')}</p>`:`<label>Notes save as you type<textarea rows="4" name="notes" data-id="${esc(x.id)}">${esc(w.notes)}</textarea></label>`}
     ${w.status==='Quotes'?button('quote','Write WhatsApp message',x.id):''}</section>
@@ -641,7 +737,7 @@ document.addEventListener('click',async e=>{
   const x=lookup(id);
   try {
     switch(action) {
-      case 'page': page=id;search='';postcodeSearch='';render();window.scrollTo(0,0);break;
+      case 'page': page=id;search='';postcodeSearch='';dateFrom='';dateTo='';installYear='';render();window.scrollTo(0,0);break;
       case 'day': page='Calendar';calendarMode='day';agendaDate=id;monthCursor='';render();break;
       case 'calendar-date': agendaDate=id;monthCursor='';render();break;
       case 'calendar-month': monthCursor=id;render();break;
@@ -680,6 +776,17 @@ document.addEventListener('click',async e=>{
         break;
       }
       case 'external': bookingForm();break;
+      case 'enquiry': enquiry(x);break;
+      case 'installed-edit': installedForm(x,b.dataset.from||'');break;
+      case 'float': openFloat(id,b);break;
+      case 'close-float': closeFloat(true);break;
+      case 'float-month': floating.month=id;drawFloat();floating.el.querySelector(`[aria-label="${b.getAttribute('aria-label')}"]:not(:disabled)`)?.focus();break;
+      case 'float-date':
+        if(floating.kind==='start') dateFrom=id; else dateTo=id;
+        filtersChanged();closeFloat(true);break;
+      case 'float-sort': leadOrder=id;filtersChanged();closeFloat(true);break;
+      case 'dates-clear': dateFrom='';dateTo='';filtersChanged();closeFloat(true);break;
+      case 'year-clear': installYear='';filtersChanged();closeFloat(true);break;
       case 'house-on':
       case 'house-off': {
         const on=action==='house-on';
@@ -745,6 +852,11 @@ document.addEventListener('change',async e=>{
       localStorage.setItem('lead-desk-mute',el.checked?'yes':'no');renderNav();
     } else if(el.name==='leadOrder') {
       leadOrder=el.value;$('#list').innerHTML=listRows();
+    } else if(el.name==='floatMonth'||el.name==='floatYear') {
+      const f=name=>floating.el.querySelector(`[name=${name}]`).value;
+      floating.month=f('floatYear')+'-'+f('floatMonth');drawFloat();floating.el.querySelector(`[name=${el.name}]`).focus();
+    } else if(el.name==='floatInstalled') {
+      installYear=el.value;filtersChanged();closeFloat(true);
     } else if(el.name==='service') {
       const custom=el.form.querySelector('[data-custom-service]');
       custom.hidden=el.value!=='custom';
@@ -903,6 +1015,10 @@ document.addEventListener('submit',async e=>{
           x.work.service=readService(data);
           M.sell(s,x,{rep:data.rep,date:data.date,value:Number(data.value)});break;
         case 'service': x.work.service=readService(data);break;
+        case 'installed':
+          M.setInstalled(s,x,intent==='Original'?undefined:data.year.trim());
+          if(f.dataset.from==='table') returnTo='close';
+          break;
         case 'marketing':
           x.work.marketing={channel:data.channel,campaign:data.campaign.trim()};
           returnTo='close';break;
@@ -979,6 +1095,12 @@ async function saveLogin(email,name,button) {
     loadLogins();
   } finally {if(button)button.disabled=false;}
 }
+document.addEventListener('pointerdown',e=>{if(floating&&!floating.el.contains(e.target)&&!e.target.closest('[data-action=float],.date-label')) closeFloat();});
+document.addEventListener('keydown',e=>{if(floating&&e.key==='Escape') {e.preventDefault();closeFloat(true);}});
+document.addEventListener('scroll',e=>{if(floating&&!floating.el.contains(e.target)) closeFloat();},true);
+window.addEventListener('resize',()=>closeFloat());
+// The read-only enquiry closes with a click outside it too.
+dialog.addEventListener('click',e=>{if(e.target===dialog&&dialog.querySelector('[data-dismiss]')) dialog.close();});
 let previewAnchor;
 function hideLeadPreview() {
   if(!previewAnchor)return;

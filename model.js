@@ -254,10 +254,71 @@ const Model = (() => {
   }
   const demoTime = i => asTime(9 * 60 + (i * 37) % 490);
   const postcodeOrder = new Intl.Collator('en-GB', {numeric:true});
+  // When the solar was installed: what the team typed, otherwise what the customer told us. Forms often give a range,
+  // so this is a label plus the first and last year it could mean. Nothing known is null.
+  const span = (label, lo, hi = lo) => ({label, lo, hi});
+  function installAnswer(lead) {
+    const m = /^(?=[^:\n]*install)(?=[^:\n]*(?:when|year|date))[^:\n]{1,90}:[ \t]*(.*)$/im.exec(lead.source.details || '');
+    return m ? m[1].replaceAll('_', ' ').trim() : '';
+  }
+  function installedFromLead(lead) {
+    const last = Number(lead.source.received.slice(0, 4));
+    const ok = y => y >= 1980 && y <= last;
+    const answer = installAnswer(lead).toLowerCase();
+    const years = (answer.match(/\b(?:19|20)\d\d\b/g) || []).map(Number);
+    if (years.length && years.every(ok)) {
+      const [a, b] = years;
+      if (years.length === 2 && a < b) return span(a + '–' + b, a, b);
+      if (years.length === 1) {
+        if (/before|prior|pre/.test(answer)) return span('Before ' + a, 0, a - 1);
+        if (/after|since/.test(answer)) return span('After ' + a, a + 1, last);
+        if (/later|onwards|newer/.test(answer)) return span(a + ' or later', a, last);
+        return span(String(a), a);
+      }
+    }
+    if (!years.length) {
+      let m = /^(?:0?[1-9]|1[0-2])\/(\d\d)$/.exec(answer);
+      if (m && ok(2000 + Number(m[1]))) return span(String(2000 + Number(m[1])), 2000 + Number(m[1]));
+      m = /^(?:about |around |approx\.? |roughly )?(\d{1,2}) ?(?:years?|yrs?) (?:ago|old)$/.exec(answer);
+      const y = last - (m ? Number(m[1]) : answer === 'last year' ? 1 : NaN);
+      if (ok(y)) return span('About ' + y, y);
+    }
+    const said = /\binstalled\D{0,25}\b((?:19|20)\d\d)\b/i.exec(lead.source.issue || '');
+    // A year that matches the enquiry's own is more likely to be a plan than a past installation.
+    return said && ok(Number(said[1])) && Number(said[1]) < last ? span(said[1], Number(said[1])) : null;
+  }
+  function installed(lead) {
+    const typed = lead.work.installed;
+    return typed === undefined ? installedFromLead(lead) : typed ? span(typed, Number(typed)) : null;
+  }
+  const validInstalled = v => v === '' || /^\d{4}$/.test(v) && Number(v) >= 1980 && Number(v) <= 2100;
+  // Typing a year, or leaving it blank, replaces the customer's answer. Undefined goes back to it.
+  function setInstalled(s, lead, value) {
+    if (value !== undefined && (!validInstalled(value) || Number(value) > Number(london().date.slice(0, 4)))) throw Error('Enter a year from 1980 to this year, or leave it blank.');
+    if (lead.work.installed === value) return;
+    if (value === undefined) delete lead.work.installed; else lead.work.installed = value;
+    bump(s, lead, value ? 'Installation year set to ' + value : value === '' ? 'Installation year cleared' : 'Installation year set back to the customer’s answer');
+  }
+  // Dates are the UK day the enquiry was submitted, both ends included. Appointments added by hand were never submitted.
+  function filterLeads(rows, {from = '', to = '', year = ''} = {}) {
+    return rows.filter(x => {
+      if ((from || to) && (x.origin !== 'Tracker' || (from && x.source.received < from) || (to && x.source.received > to))) return false;
+      if (!year) return true;
+      const i = installed(x);
+      return year === 'none' ? !i : Boolean(i) && i.lo <= Number(year) && i.hi >= Number(year);
+    });
+  }
   function sortLeads(rows, order) {
     const newest = (a,b) => b.source.received.localeCompare(a.source.received) ||
       (a.source.receivedAt && b.source.receivedAt ? Date.parse(b.source.receivedAt)-Date.parse(a.source.receivedAt) :
         submissionTime(b).localeCompare(submissionTime(a)));
+    if (order === 'installed-new' || order === 'installed-old') {
+      const way = order === 'installed-new' ? -1 : 1, year = new Map(rows.map(x => [x, installed(x)]));
+      return [...rows].sort((a,b) => {
+        const i = year.get(a), j = year.get(b);
+        return !i || !j ? Number(!i) - Number(!j) || newest(a,b) : way * (i.lo - j.lo || i.hi - j.hi) || newest(a,b);
+      });
+    }
     return [...rows].sort((a,b) => (order === 'postcode' ?
       postcodeOrder.compare(normal(a.source.postcode),normal(b.source.postcode)) : 0) || newest(a,b));
   }
@@ -362,6 +423,7 @@ const Model = (() => {
         (!e.appointment || appointment(e.appointment)) && (!e.sale || sale(e.sale)) && (e.event!=='Booked' || appointment(e.appointment))) ||
         (w.appointment!==null && !appointment(w.appointment)) || (w.sale!==null && !sale(w.sale)) ||
         (w.inHouse!==undefined && typeof w.inHouse!=='boolean') ||
+        (w.installed!==undefined && (!string(w.installed)||!validInstalled(w.installed))) ||
         (w.service!==undefined && (!string(w.service)||w.service.length>100)) ||
         (w.marketing!==undefined && (!row(w.marketing)||![...marketingSources,''].includes(w.marketing.channel)||
           !string(w.marketing.campaign)||w.marketing.campaign.length>100)) ||
@@ -376,6 +438,6 @@ const Model = (() => {
     if (!s.alerts.every(a=>row(a) && ids.has(a.id) && stamp(a.at) && typeof a.read==='boolean')) throw Error('The export contains an invalid alert.');
     return s;
   }
-  return {setActor,duplicateIds,regionOf,sources,origins,statuses,key,london,add,periods,id,normal,phone,minutes,asTime,validDate,validTime,validPostcode,active,duplicates,due,bump,call,conflicts,inHouse,setInHouse,book,endBooking,sell,trash,restore,create,report,incoming,seed,validate,submissionTime,sortLeads,findPostcode,modes,rotaFor,saveRota,saveBlock,availability,marketingSources,paidSources,services,marketing,spendKey,saveSpend,adsReport};
+  return {setActor,duplicateIds,regionOf,sources,origins,statuses,key,london,add,periods,id,normal,phone,minutes,asTime,validDate,validTime,validPostcode,active,duplicates,due,bump,call,conflicts,inHouse,setInHouse,book,endBooking,sell,trash,restore,create,report,incoming,seed,validate,submissionTime,sortLeads,findPostcode,installed,installedFromLead,installAnswer,setInstalled,filterLeads,modes,rotaFor,saveRota,saveBlock,availability,marketingSources,paidSources,services,marketing,spendKey,saveSpend,adsReport};
 })();
 if (typeof module !== 'undefined') module.exports = Model;

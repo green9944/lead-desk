@@ -187,3 +187,37 @@ test('in-house leads: kept together, no rep needed for the sale, a rep visit tak
   assert.throws(()=>M.setInHouse(s,y,true),/Cancel the appointment/);
   M.trash(s,y);M.restore(s,y);M.validate(s);
 });
+test('installation year: read from the form, typed over, cleared, filtered and sorted',()=>{
+  const s=demo(), x=s.items[0], q='when_was_it_installed?: ';
+  x.source.received='2026-12-01';delete x.source.receivedAt;
+  const read=(details,issue='')=>{x.source.details=details;x.source.issue=issue;return M.installed(x)?.label;};
+  assert.deepEqual(['after_2020','2012_-_2015','before_2012','not_sure','2016_or_later','april_2012_to_2013','2010_to_march_2012'].map(a=>read(q+a)),
+    ['After 2020','2012–2015','Before 2012',undefined,'2016 or later','2012–2013','2010–2012']);
+  assert.deepEqual(['2024','2023?','May 2011','11/23','7 years ago','about 3 years old','Last year','3or 4 years ago I think','10','2031','Not fitted yet'].map(a=>read('roughly_what_year_was_the_system_installed?: '+a)),
+    ['2024','2023','2011','2023','About 2019','About 2023','About 2025',undefined,undefined,undefined,undefined]);
+  assert.equal(read('platform: fb','4kW system, installed in 2012, needs a check'),'2012');
+  assert.equal(read('','Would like solar installed in 2026'),undefined);
+  assert.equal(read('date: 25 November 2026','Date: 25 November 2026. Please call'),undefined);
+  read(q+'2012_-_2015');
+  const years=y=>M.filterLeads([x],{year:y}).length;
+  assert.deepEqual(['2011','2012','2015','2016','none'].map(years),[0,1,1,0,0]);
+  M.setInstalled(s,x,'2014');M.validate(s);
+  assert.deepEqual([M.installed(x).label,years('2014'),years('2015')],['2014',1,0]);
+  M.setInstalled(s,x,'');M.validate(s);
+  assert.deepEqual([M.installed(x),years('none')],[null,1]);
+  M.setInstalled(s,x,undefined);assert.equal(M.installed(x).label,'2012–2015');
+  for(const bad of ['14','1900','2099','abcd']) assert.throws(()=>M.setInstalled(s,x,bad));
+  const [a,b,c]=s.items;M.setInstalled(s,a,'2011');M.setInstalled(s,b,'');M.setInstalled(s,c,'2020');
+  assert.deepEqual(M.sortLeads([a,b,c],'installed-new'),[c,a,b]);
+  assert.deepEqual(M.sortLeads([a,b,c],'installed-old'),[a,c,b]);
+});
+test('submission dates include both ends and never change a lead',()=>{
+  const s=demo(), rows=s.items.slice(0,3);
+  ['2026-12-01','2026-12-02','2026-12-03'].forEach((d,i)=>{rows[i].source.received=d;});
+  const saved=JSON.stringify(rows);
+  assert.deepEqual(M.filterLeads(rows,{from:'2026-12-02',to:'2026-12-02'}),[rows[1]]);
+  assert.equal(M.filterLeads(rows,{from:'2026-12-02'}).length,2);
+  assert.equal(M.filterLeads(rows,{to:'2026-12-02'}).length,2);
+  assert.equal(M.filterLeads(rows).length,3);
+  assert.equal(JSON.stringify(rows),saved);
+});

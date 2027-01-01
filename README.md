@@ -37,3 +37,7 @@ later edits in the sheet do not reach the app. They can lack a postcode, visit t
 ## Tests
 
 `npm test`. Never put real customer details in this repository.
+
+## Installation year and list filters
+
+The **Installed** column is worked out from the customer's form answer or enquiry each time it is shown (`installed` in `model.js`), so new leads need nothing extra. Forms often give a range, such as "After 2020", which is shown as given. A year typed by staff is saved on the lead as `work.installed` and wins; an empty one means "show nothing". The date and year filters only choose which rows are listed.
