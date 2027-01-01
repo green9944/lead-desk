@@ -27,9 +27,9 @@ later edits in the sheet do not reach the app. They can lack a postcode, visit t
 
 1. Run `migrations/0001_init.sql` on a new Supabase project. Turn off public sign-ups.
 2. Create the first login in Supabase Auth, then `insert into staff (email, name, role) values ('…', '…', 'admin')`.
-3. Deploy both edge functions with JWT verification off (each checks its caller itself). Set the secret `INTAKE_KEY` to 32+ random characters.
-4. In Vercel set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
-5. Add the sheet script and follow the note at the top of it.
+3. Deploy both edge functions with JWT verification off (each checks its caller itself). The secret `INTAKE_KEY` comes from step 5.
+4. The live project's public URL and key are the defaults in `api/config.js`. To use another project, set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in Vercel.
+5. Add the sheet script and follow the note at the top of it. It makes the key to save as `INTAKE_KEY`.
 
 ## Tests
 

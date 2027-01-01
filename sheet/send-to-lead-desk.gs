@@ -2,14 +2,23 @@
  * Sends leads from the "Personal Lead Tracker" sheet to the Lead desk app.
  * It only reads the sheet. The app ignores any lead it already has.
  *
- * Set up once: Extensions > Apps Script in the tracker sheet, add this as a new file, then
- * Project Settings > Script properties: LEAD_DESK_URL and LEAD_DESK_KEY. Run startLeadDesk once and allow it.
+ * Set up once: Extensions > Apps Script in the tracker sheet, add this as a new file, run startLeadDesk and allow it.
+ * The first run makes a private key and shows it in the log. Save that key in Supabase as the secret INTAKE_KEY,
+ * then run startLeadDesk again. Never share the key.
  */
+const LEAD_DESK_ADDRESS = 'https://ezwvzxrttusmfouebsav.supabase.co/functions/v1/intake';
 const LEAD_DESK_BATCH = 200;
 
 function startLeadDesk() {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('LEAD_DESK_KEY')) {
+    const key = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('LEAD_DESK_KEY', key);
+    console.log('Save this in Supabase as the secret INTAKE_KEY, then run startLeadDesk again: ' + key);
+    return;
+  }
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'sendToLeadDesk').forEach(t => ScriptApp.deleteTrigger(t));
-  PropertiesService.getScriptProperties().deleteProperty('LEAD_DESK_SENT');
+  props.deleteProperty('LEAD_DESK_SENT');
   sendToLeadDesk();
   ScriptApp.newTrigger('sendToLeadDesk').timeBased().everyMinutes(1).create();
 }
@@ -43,7 +52,7 @@ function sendToLeadDesk() {
         appointmentDay: visit['Appointment day'], rep: sale['Sales rep'], saleValue: sale['Sale value (£)'], callback: call['Call back on'] };
     });
     for (let i = 0; i < rows.length; i += LEAD_DESK_BATCH) {
-      const res = UrlFetchApp.fetch(props.getProperty('LEAD_DESK_URL'), { method: 'post', contentType: 'application/json',
+      const res = UrlFetchApp.fetch(LEAD_DESK_ADDRESS, { method: 'post', contentType: 'application/json',
         headers: { 'x-intake-key': props.getProperty('LEAD_DESK_KEY') }, payload: JSON.stringify({ rows: rows.slice(i, i + LEAD_DESK_BATCH) }), muteHttpExceptions: true });
       if (res.getResponseCode() !== 200) throw new Error('Lead desk refused the leads: ' + res.getResponseCode() + ' ' + res.getContentText());
       rows.slice(i, i + LEAD_DESK_BATCH).forEach(r => sent.add(mark(r.key)));
