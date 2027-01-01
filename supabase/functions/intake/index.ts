@@ -4,7 +4,7 @@ import { mapRows } from './map.mjs';
 
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 // SHA-256 of the key held by the sheet script. Safe to publish: the key is random and cannot be worked back from it.
-const KEY_FINGERPRINT = '';
+const KEY_FINGERPRINT = '25ee74a56b20fc9a424e10735d2e972570690d5758a9a32ed7354d23f96bc277';
 const fingerprint = async (v: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 Deno.serve(async (req) => {
