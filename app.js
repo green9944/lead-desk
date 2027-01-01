@@ -92,7 +92,7 @@ function refreshView() {
 const muted = () => localStorage.getItem('lead-desk-mute')==='yes';
 const seenAt = () => localStorage.getItem('lead-desk-seen')||'';
 const arrived = x => x.work.history[0]?.at||x.source.receivedAt||'';
-const unseen = () => state.items.filter(x=>x.origin==='Tracker'&&x.work.status==='New'&&arrived(x)>seenAt()&&x.work.history[0]?.by!==me.name);
+const unseen = () => state.items.filter(x=>x.origin==='Tracker'&&!x.work.inHouse&&x.work.status==='New'&&arrived(x)>seenAt()&&x.work.history[0]?.by!==me.name);
 function modal(title,html,wide=false) {
   hideLeadPreview();
   dialog.classList.toggle('wide',wide);
@@ -105,8 +105,10 @@ function header(title,description='',actions='') {
 }
 function queue(name) {
   if(name==='Find lead') return M.active(state);
+  if(name==='In house') return state.items.filter(M.inHouse);
   return state.items.filter(x=>{
     const status=x.work.status;
+    if(M.inHouse(x)) return false;
     if (name==='New' || name==='Scotland') return x.origin==='Tracker' && ['New','Called'].includes(status) && (x.source.region==='Scotland')===(name==='Scotland');
     if (name==='Called') return x.origin==='Tracker' && status==='Called';
     return status===name;
@@ -120,6 +122,9 @@ function matches(x,q) {
 function pill(text,style='') {return `<span class="pill ${style}">${esc(text)}</span>`;}
 const sourcePill = x => x.origin==='Tracker' ? pill(x.source.channel,'src'+M.sources.indexOf(x.source.channel)) : pill(x.origin,'src5');
 const inbound = x => x.source.channel==='All Enquiries' && /money\s*penny/i.test(x.source.subject||'');
+const housePill = x => x.work.inHouse ? pill('In house','house') : '';
+const houseButton = (x,label='In house') => button('house-on',label,x.id);
+const seller = (x,id) => !id&&x.work.inHouse ? 'In house' : named('reps',id);
 const dayOnly = x => !x.work.appointment&&x.work.imported?.visitDay ? 'Visit '+fmt(x.work.imported.visitDay,true)+' · time and rep not set' : '';
 function callSummary(x) {
   const calls=[...x.work.calls].sort((a,b)=>b.at.localeCompare(a.at));
@@ -134,7 +139,7 @@ function appointmentLabel(x) {
 function renderNav() {
   const tab = (name,count='') => `<button data-action="page" data-id="${esc(name)}"${page===name?' aria-current="page"':''}>${name}${count!==''?`<span class="count">${count}</span>`:''}</button>`;
   $('#nav').innerHTML=tab('Dashboard')+tab('Calendar')+tab('Reports')+tab('Ads data')+'<p class="group">Lead queues</p>'+
-    ['New','Scotland','Find lead','Called','Follow-up','Booked','Quotes','No answer','Dead','Deal','Trash'].map(n=>tab(n,n==='Find lead'?'':queue(n).length)).join('')+
+    ['New','Scotland','In house','Find lead','Called','Follow-up','Booked','Quotes','No answer','Dead','Deal','Trash'].map(n=>tab(n,n==='Find lead'?'':queue(n).length)).join('')+
     '<p class="group">Workspace</p>'+tab('Settings');
   $('#today').textContent=fmt(today(),true)+' · UK time';
   const alerts=$('#alerts');
@@ -353,14 +358,14 @@ function leadTable(rows) {
   return `<div class="table-scroll sheet-scroll" tabindex="0" aria-label="Lead table"><table class="lead-sheet"><thead><tr><th scope="col">Submitted (UK)</th><th scope="col">Customer</th><th scope="col">Postcode</th><th scope="col">Telephone</th><th scope="col">Source</th><th scope="col">Enquiry</th><th scope="col">Status</th><th scope="col">Activity</th><th scope="col">Action</th></tr></thead><tbody>
   ${rows.map(x=>{
     const a=x.source,w=x.work,d=M.due(w.callback);
-    const activity=w.status==='Deal'&&w.sale ? `${money(w.sale.value)} · ${w.sale.date?fmt(w.sale.date):'date not set'} · ${esc(named('reps',w.sale.rep))}`:
+    const activity=w.status==='Deal'&&w.sale ? `${money(w.sale.value)} · ${w.sale.date?fmt(w.sale.date):'date not set'} · ${esc(seller(x,w.sale.rep))}`:
       w.status==='Booked'?appointmentLabel(x)||dayOnly(x)||'No visit date recorded':esc(callSummary(x));
-    return `<tr><td class="submitted">${submitted(x)}</td><td>${button('detail',esc(customer(x)),x.id,'link')}</td><td>${esc(a.postcode)}</td><td class="telephone">${esc(M.phone(a.phone)||'—')}</td><td>${sourcePill(x)}</td><td class="clip" title="${esc(a.issue)}">${esc(a.issue||'—')}</td><td>${pill(w.status)} ${inbound(x)?pill('Called us','amber'):''} ${doubled.has(x.id)?pill('Duplicate?','amber'):''} ${w.status==='Follow-up'&&d?pill(d,d==='Overdue'?'red':'amber'):''}</td>
-    <td title="${esc(w.calls.map(c=>when(c.at)+' '+c.outcome).join('\n'))}">${activity}${w.status==='Follow-up'&&w.callback?' · '+fmt(w.callback.date)+(w.callback.time?' '+esc(w.callback.time):''):''}</td><td>${w.status==='Trash'?button('restore','Restore',x.id):button('call','Log call',x.id)}</td></tr>`;
+    return `<tr><td class="submitted">${submitted(x)}</td><td>${button('detail',esc(customer(x)),x.id,'link')}</td><td>${esc(a.postcode)}</td><td class="telephone">${esc(M.phone(a.phone)||'—')}</td><td>${sourcePill(x)}</td><td class="clip" title="${esc(a.issue)}">${esc(a.issue||'—')}</td><td>${pill(w.status)} ${page==='In house'?'':housePill(x)} ${inbound(x)?pill('Called us','amber'):''} ${doubled.has(x.id)?pill('Duplicate?','amber'):''} ${w.status==='Follow-up'&&d?pill(d,d==='Overdue'?'red':'amber'):''}</td>
+    <td title="${esc(w.calls.map(c=>when(c.at)+' '+c.outcome).join('\n'))}">${activity}${w.status==='Follow-up'&&w.callback?' · '+fmt(w.callback.date)+(w.callback.time?' '+esc(w.callback.time):''):''}</td><td>${w.status==='Trash'?button('restore','Restore',x.id):button('call','Log call',x.id)+(w.inHouse||['Dead','Deal'].includes(w.status)?'':' '+houseButton(x))}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 function list() {
-  const descriptions={'Find lead':'Search across all active queues',Trash:'Excluded from queues, the calendar and reports. Restore at any time.',Booked:'Upcoming visits first, then any with no date, then past visits'};
+  const descriptions={'In house':'Worked on by us instead of a rep. Leads stay here until they become a deal or go dead.','Find lead':'Search across all active queues',Trash:'Excluded from queues, the calendar and reports. Restore at any time.',Booked:'Upcoming visits first, then any with no date, then past visits'};
   return header(page,descriptions[page]||'',page==='Booked'?button('external','Add external appointment','','primary'):page==='Trash'?'':button('lead-new','Add lead','','primary'))+
     `<div class="filters queue-filters">${nameField('Find postcode','postcodeSearch',postcodeSearch,'id="postcode-search" type="search" placeholder="e.g. EH3 9DR" autocomplete="off"')}
     ${nameField('Search leads','search',search,'id="search" type="search" placeholder="Name, phone or email"')}
@@ -466,7 +471,7 @@ function detail(x) {
   const history=[...w.history].reverse();
   const calls=[...w.calls].sort((a,b)=>b.at.localeCompare(a.at));
   modal(customer(x),`<div class="stack">
-    <div class="row">${sourcePill(x)}${pill(w.status)}${inbound(x)?pill('Called us','amber'):''}${due&&w.status==='Follow-up'?pill(due,due==='Overdue'?'red':'amber'):''}</div>
+    <div class="row">${sourcePill(x)}${pill(w.status)}${housePill(x)}${inbound(x)?pill('Called us','amber'):''}${due&&w.status==='Follow-up'?pill(due,due==='Overdue'?'red':'amber'):''}</div>
     <section class="panel stack"><div class="grid">
     <div><h3>Postcode</h3><p>${esc(a.postcode||'—')}</p></div><div><h3>Submitted (UK)</h3><p>${x.origin==='Tracker'?submitted(x,true):'Manual appointment'}</p></div>
     <div><h3>Phone</h3><p>${a.phone?`<a href="tel:${esc(a.phone.replace(/[^+\d]/g,''))}">${esc(a.phone)}</a>`:'—'}</p></div><div><h3>Email</h3><p>${a.email?`<a href="mailto:${esc(a.email)}">${esc(a.email)}</a>`:'—'}</p></div></div>
@@ -474,21 +479,21 @@ function detail(x) {
     ${a.details?`<details><summary>Everything on the original form</summary><p class="wrap small">${esc(a.details)}</p></details>`:''}
     ${dayOnly(x)&&w.status==='Booked'?`<p class="hint">${esc(dayOnly(x))}. Use Book appointment to put it in the calendar.</p>`:''}
     ${x.origin==='Tracker'?selectField('Region (manual classification)','region',option('Other','Rest of UK',a.region)+option('Scotland','Scotland',a.region),`data-id="${esc(x.id)}" ${trashed?'disabled':''}`):''}</section>
-    ${!trashed?`<div class="row">${button('call','Log call',x.id,'primary')}${button('booking',next?.state==='Scheduled'?'Reschedule':'Book appointment',x.id)}${button('sale',w.sale?'Edit sale':'Record deal',x.id)}
-    ${!w.sale?selectField('Move to','status',option('','Choose queue…','')+statusChoices.filter(s=>s!==w.status).map(s=>option(s,s,'')).join(''),`data-id="${esc(x.id)}"`):''}</div>`:button('restore','Restore to '+esc(w.previous),x.id,'primary')}
+    ${!trashed?`<div class="row">${button('call','Log call',x.id,'primary')}${button('booking',next?.state==='Scheduled'?'Reschedule':w.inHouse?'Book with a rep':'Book appointment',x.id)}${button('sale',w.sale?'Edit sale':'Record deal',x.id)}${['Dead','Deal'].includes(w.status)?'':w.inHouse?button('house-off','Back to rep leads',x.id):houseButton(x,'Work in house')}
+    ${!w.sale?selectField(w.inHouse?'Change status':'Move to','status',option('',w.inHouse?'Choose status…':'Choose queue…','')+statusChoices.filter(s=>s!==w.status).map(s=>option(s,s,'')).join(''),`data-id="${esc(x.id)}"`):''}</div>`:button('restore','Restore to '+esc(w.previous),x.id,'primary')}
     ${w.callback?`<section class="panel"><h3>Callback</h3><p>${fmt(w.callback.date,true)}${w.callback.time?' · '+esc(w.callback.time):''} ${due?pill(due,due==='Overdue'?'red':'amber'):''}</p></section>`:''}
     ${next?`<section class="panel stack"><h3>Appointment · ${esc(next.state)}</h3><p>${fmt(next.date,true)} at ${appointmentLabel(x)} · ${sourcePill(x)}</p>
     <p class="small muted">Booking created ${when(next.created)} · ${esc(named('bookers',next.booker))}</p>
     ${!trashed&&next.state==='Scheduled'?`<div class="row">${button('end','Cancel appointment',x.id)}${button('end','Mark no-show',x.id)}</div>`:''}</section>`:''}
     <section class="panel stack"><div class="row between"><div><h3>${w.sale?'Service purchased':'Service requested'}</h3><p>${esc(w.service||'Not recorded')}</p></div>
     ${trashed?'':button('service-edit','Edit service',x.id)}</div></section>
-    ${w.sale?`<section class="panel"><h3>Sale</h3><p>${money(w.sale.value)} · ${w.sale.date?fmt(w.sale.date,true):'Sale date not set, so it is missing from the sales totals'} · ${esc(named('reps',w.sale.rep))} · ${sourcePill(x)}</p></section>`:''}
+    ${w.sale?`<section class="panel"><h3>Sale</h3><p>${money(w.sale.value)} · ${w.sale.date?fmt(w.sale.date,true):'Sale date not set, so it is missing from the sales totals'} · ${esc(seller(x,w.sale.rep))} · ${sourcePill(x)}</p></section>`:''}
     <section class="panel stack"><h3>Working notes</h3>${trashed?`<p class="wrap">${esc(w.notes||'No notes')}</p>`:`<label>Notes save as you type<textarea rows="4" name="notes" data-id="${esc(x.id)}">${esc(w.notes)}</textarea></label>`}
     ${w.status==='Quotes'?button('quote','Write WhatsApp message',x.id):''}</section>
     ${!trashed&&M.duplicates(state,x).length?`<section class="panel stack"><h3>Possible duplicates</h3><p>These leads share a phone number or email. Review both before combining or discarding.</p>${M.duplicates(state,x).map(y=>`<div class="row">${button('detail',esc(customer(y))+' · '+esc(y.source.postcode),y.id,'link')}
     <button data-action="combine" data-id="${esc(x.id)}" data-other="${esc(y.id)}">Combine into this lead</button></div>`).join('')}</section>`:''}
     <section class="panel"><h3>${esc(callSummary(x))}</h3>${calls.length?`<ol class="history">${calls.map(c=>`<li><time>${when(c.at)}</time> · ${esc(c.outcome)}${c.by?' · '+esc(c.by):''}${c.callback?' · callback '+fmt(c.callback.date,true)+' '+esc(c.callback.time):''}</li>`).join('')}</ol>`:''}</section>
-    <details class="panel"><summary>Record history (${history.length})</summary><ol class="history">${history.map(e=>`<li><time>${when(e.at)}</time> · ${esc(e.event)}${e.by?' · '+esc(e.by):''}${e.appointment?' · '+fmt(e.appointment.date,true)+' '+esc(e.appointment.time)+' · '+esc(named('reps',e.appointment.rep)):''}${e.override?' · clash overridden':''}${e.sale?' · '+money(e.sale.value)+' · '+fmt(e.sale.date,true)+' · '+esc(named('reps',e.sale.rep)):''}</li>`).join('')}</ol></details>
+    <details class="panel"><summary>Record history (${history.length})</summary><ol class="history">${history.map(e=>`<li><time>${when(e.at)}</time> · ${esc(e.event)}${e.by?' · '+esc(e.by):''}${e.appointment?' · '+fmt(e.appointment.date,true)+' '+esc(e.appointment.time)+' · '+esc(named('reps',e.appointment.rep)):''}${e.override?' · clash overridden':''}${e.sale?' · '+money(e.sale.value)+' · '+fmt(e.sale.date,true)+' · '+esc(seller(x,e.sale.rep)):''}</li>`).join('')}</ol></details>
     ${trashed?'':`<div class="modal-actions">${button('trash','Move to Trash',x.id)}</div>`}</div>`);
 }
 function callForm(x, follow=false) {
@@ -583,7 +588,7 @@ function saleForm(x) {
   const d=x.work.sale, rep=d?.rep||x.work.appointment?.rep||'';
   modal(d?'Edit sale':'Record deal · '+customer(x),`<form class="stack" data-form="sale" data-id="${esc(x.id)}">
     <p>${sourcePill(x)}</p><div class="grid">
-    ${selectField('Sales rep','rep',options(eligible('reps',[rep]),rep),'required')}
+    ${x.work.inHouse?selectField('Sold by','rep',option('','In house',rep)+eligible('reps',[rep]).map(r=>option(r.id,r.name,rep)).join('')):selectField('Sales rep','rep',options(eligible('reps',[rep]),rep),'required')}
     ${nameField('Sale value (£)','value',d?.value,'type="number" min="0.01" step="0.01" required')}
     ${nameField('Actual sale date','date',d?d.date:today(),'type="date" required')}</div>
     ${serviceFields(x,'Service purchased')}
@@ -675,6 +680,17 @@ document.addEventListener('click',async e=>{
         break;
       }
       case 'external': bookingForm();break;
+      case 'house-on':
+      case 'house-off': {
+        const on=action==='house-on';
+        await change(s=>{
+          const y=s.items.find(v=>v.id===id);
+          if(!y||y.work.status==='Trash') throw Error('This record is no longer available.');
+          M.setInHouse(s,y,on);
+        },on?'Moved to In house':'Moved back to rep leads');
+        if(dialog.open) detail(lookup(id));
+        break;
+      }
       case 'sale': saleForm(x);break;
       case 'service-edit':
         modal(x.work.sale?'Service purchased':'Service requested',`<form class="stack" data-form="service" data-id="${esc(id)}">

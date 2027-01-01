@@ -165,3 +165,25 @@ test('sheet leads may lack a postcode, visit time or sale date; hand-made ones m
   assert.deepEqual([...M.duplicateIds(s)].sort(),s.items.filter(y=>M.duplicates(s,y).length).map(y=>y.id).sort());
   assert.equal(M.regionOf('g2 1du'),'Scotland');assert.equal(M.regionOf('GU2 1DU'),'Other');
 });
+test('in-house leads: kept together, no rep needed for the sale, a rep visit takes them out',()=>{
+  const s=demo(), x=s.items[0], far='2099-01-05';
+  M.setInHouse(s,x,true);
+  M.call(s,x,'Spoke to them',null,'2026-12-04T08:00:00Z');
+  assert.equal(x.work.status,'Called');
+  assert.ok(M.inHouse(x));
+  M.validate(s);
+  const before=M.report(s,M.periods(date)[0]);
+  M.sell(s,x,{rep:'',date,value:100});
+  assert.ok(!M.inHouse(x));
+  const after=M.report(s,M.periods(date)[0]);
+  assert.equal(after.value,before.value+100);
+  assert.deepEqual(after.reps.at(-1),{name:'In house',n:1,value:100});
+  M.validate(s);
+  const y=s.items[1];
+  assert.throws(()=>M.sell(s,y,{rep:'',date,value:100}));
+  M.setInHouse(s,y,true);
+  M.book(s,y,{date:far,time:'10:00',rep:'rep0',booker:'main'});
+  assert.equal(y.work.inHouse,undefined);
+  assert.throws(()=>M.setInHouse(s,y,true),/Cancel the appointment/);
+  M.trash(s,y);M.restore(s,y);M.validate(s);
+});

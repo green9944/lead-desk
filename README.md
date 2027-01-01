@@ -1,6 +1,8 @@
 # Lead desk · L&R Renewables
 
 Tracks leads from first enquiry to deal: queues, calls, callbacks, sales visits, rep rotas, reports and ad spend.
+
+A lead marked **In house** (`work.inHouse`) is worked on by the office. It keeps its normal status but shows only in the In house queue until it is a deal or dead. Booking it with a rep takes it back out, and its sale can be recorded without a rep.
 It began as a single-browser trial built in ChatGPT. This version has logins and one shared database.
 
 ## How it is built

@@ -125,11 +125,21 @@ const Model = (() => {
       return warnings;
     });
   }
+  // In-house leads are worked on by the office instead of a rep. Finished ones sit in Deal or Dead like any other.
+  const inHouse = x => Boolean(x.work.inHouse) && !['Dead','Deal','Trash'].includes(x.work.status);
+  function setInHouse(s, lead, on) {
+    if (Boolean(lead.work.inHouse) === on) return;
+    const b = lead.work.appointment;
+    if (on && b?.state === 'Scheduled' && b.date >= london().date) throw Error('This lead has a visit booked with a rep. Cancel the appointment first.');
+    if (on) lead.work.inHouse = true; else delete lead.work.inHouse;
+    bump(s, lead, on ? 'Moved to In house' : 'Moved back to rep leads');
+  }
   function book(s, lead, booking, override = false, at = new Date().toISOString()) {
     if (!validDate(booking.date) || !validTime(booking.time) || !s.reps.some(r => r.id === booking.rep && (r.active || lead.work.appointment?.rep === r.id))) throw Error('Choose a valid date, time and rep.');
     if (booking.booker && !s.bookers.some(b => b.id === booking.booker && (b.active || lead.work.appointment?.booker === b.id))) throw Error('Choose an active booker.');
     if (!override && conflicts(s, lead.id, booking).length) throw Error('This appointment or its travel time overlaps another booking.');
     if (!override && availability(s,booking).length) throw Error('This appointment or its travel time overlaps time the rep is unavailable.');
+    setInHouse(s, lead, false);
     const previous = lead.work.appointment;
     const reschedule = previous?.state === 'Scheduled';
     const created = reschedule ? previous.created : at;
@@ -145,7 +155,7 @@ const Model = (() => {
     bump(s, lead, state, {appointment:{...lead.work.appointment}});
   }
   function sell(s, lead, sale) {
-    if (!validDate(sale.date) || !s.reps.some(r => r.id === sale.rep && (r.active || [lead.work.appointment?.rep, lead.work.sale?.rep].includes(r.id))) ||
+    if (!validDate(sale.date) || !(s.reps.some(r => r.id === sale.rep && (r.active || [lead.work.appointment?.rep, lead.work.sale?.rep].includes(r.id))) || (sale.rep === '' && lead.work.inHouse)) ||
       !Number.isFinite(sale.value) || sale.value <= 0) throw Error('Enter a sale date, rep and positive sale value.');
     bump(s, lead, lead.work.sale ? 'Sale edited' : 'Deal won', {sale:{...sale}});
     lead.work.sale = sale;
@@ -222,10 +232,11 @@ const Model = (() => {
     const bookings = all.flatMap(x => x.work.history.filter(e => e.event === 'Booked' && e.appointment)
       .map(e => e.appointment)).filter(b => inRange(london(b.created).date,p.from,p.to));
     const sum = rows => rows.reduce((v,x)=>v+x.work.sale.value,0);
+    const house = deals.filter(x=>x.work.inHouse&&!x.work.sale.rep);
     return {leads:leads.length, deals:deals.length, value:sum(deals), bookings:bookings.length,
       bookers:[...new Set(bookings.map(b=>b.booker || ''))].map(id=>({id,n:bookings.filter(b=>(b.booker || '')===id).length})),
       origins:origins.map(o=>{const rows=deals.filter(x=>x.origin===o);return {name:o,n:rows.length,value:sum(rows)};}),
-      reps:s.reps.map(r=>{const rows=deals.filter(x=>x.work.sale.rep===r.id);return {name:r.name,n:rows.length,value:sum(rows)};}),
+      reps:s.reps.map(r=>{const rows=deals.filter(x=>x.work.sale.rep===r.id);return {name:r.name,n:rows.length,value:sum(rows)};}).concat(house.length?{name:'In house',n:house.length,value:sum(house)}:[]),
       sources:sources.map(name=>{
         const rows=leads.filter(x=>x.source.channel===name);
         const n=rows.filter(x=>x.work.sale && x.work.sale.date <= p.end).length;
@@ -350,6 +361,7 @@ const Model = (() => {
         !Array.isArray(w.history) || !w.history.every(e=>row(e) && string(e.event) && stamp(e.at) &&
         (!e.appointment || appointment(e.appointment)) && (!e.sale || sale(e.sale)) && (e.event!=='Booked' || appointment(e.appointment))) ||
         (w.appointment!==null && !appointment(w.appointment)) || (w.sale!==null && !sale(w.sale)) ||
+        (w.inHouse!==undefined && typeof w.inHouse!=='boolean') ||
         (w.service!==undefined && (!string(w.service)||w.service.length>100)) ||
         (w.marketing!==undefined && (!row(w.marketing)||![...marketingSources,''].includes(w.marketing.channel)||
           !string(w.marketing.campaign)||w.marketing.campaign.length>100)) ||
@@ -364,6 +376,6 @@ const Model = (() => {
     if (!s.alerts.every(a=>row(a) && ids.has(a.id) && stamp(a.at) && typeof a.read==='boolean')) throw Error('The export contains an invalid alert.');
     return s;
   }
-  return {setActor,duplicateIds,regionOf,sources,origins,statuses,key,london,add,periods,id,normal,phone,minutes,asTime,validDate,validTime,validPostcode,active,duplicates,due,bump,call,conflicts,book,endBooking,sell,trash,restore,create,report,incoming,seed,validate,submissionTime,sortLeads,findPostcode,modes,rotaFor,saveRota,saveBlock,availability,marketingSources,paidSources,services,marketing,spendKey,saveSpend,adsReport};
+  return {setActor,duplicateIds,regionOf,sources,origins,statuses,key,london,add,periods,id,normal,phone,minutes,asTime,validDate,validTime,validPostcode,active,duplicates,due,bump,call,conflicts,inHouse,setInHouse,book,endBooking,sell,trash,restore,create,report,incoming,seed,validate,submissionTime,sortLeads,findPostcode,modes,rotaFor,saveRota,saveBlock,availability,marketingSources,paidSources,services,marketing,spendKey,saveSpend,adsReport};
 })();
 if (typeof module !== 'undefined') module.exports = Model;
