@@ -3,15 +3,13 @@ import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 import { mapRows } from './map.mjs';
 
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const hash = async (v: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+// SHA-256 of the key held by the sheet script. Safe to publish: the key is random and cannot be worked back from it.
+const KEY_FINGERPRINT = '';
+const fingerprint = async (v: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return reply(405, { error: 'bad_request' });
-  const want = Deno.env.get('INTAKE_KEY') || '';
-  const [a, b] = await Promise.all([hash(want), hash(req.headers.get('x-intake-key') || '')]);
-  let differs = want.length < 32 ? 1 : 0;
-  a.forEach((v, i) => { differs |= v ^ b[i]; });
-  if (differs) return reply(401, { error: 'bad_key' });
+  if (!KEY_FINGERPRINT || await fingerprint(req.headers.get('x-intake-key') || '') !== KEY_FINGERPRINT) return reply(401, { error: 'bad_key' });
   try {
     const body = await req.json();
     if (!Array.isArray(body.rows) || body.rows.length > 300) return reply(400, { error: 'bad_rows' });
