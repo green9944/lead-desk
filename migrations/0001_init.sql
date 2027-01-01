@@ -56,7 +56,7 @@ begin
     on conflict (kind, id) do update set data = coalesce(excluded.data, public.records.data), deleted = excluded.deleted,
       rev = excluded.rev, updated_by = excluded.updated_by, updated_at = now();
   end loop;
-  update public.revision set rev = cur + 1;
+  update public.revision set rev = cur + 1 where id = 1;
   return jsonb_build_object('ok', true, 'rev', cur + 1);
 end $$;
 
@@ -70,7 +70,7 @@ begin
   where r->>'kind' in ('lead','rep')
   on conflict (kind, id) do nothing;
   get diagnostics n = row_count;
-  if n > 0 then update public.revision set rev = cur + 1; end if;
+  if n > 0 then update public.revision set rev = cur + 1 where id = 1; end if;
   return n;
 end $$;
 
