@@ -1006,7 +1006,7 @@ setInterval(()=>{
   if(!dialog.open&&!document.activeElement?.matches('input,textarea,select')&&['Dashboard','Reports','Follow-up','Called','New','Scotland'].includes(page)) render();
 },15000);
 // Signing in, then the first load.
-const show = id => ['login','noaccess','app'].forEach(v=>$('#'+v).hidden=v!==id);
+const show = id => ['login','password','noaccess','app'].forEach(v=>$('#'+v).hidden=v!==id);
 async function boot() {
   const {data:{session}}=await sb.auth.getSession();
   if(!session) {show('login');return;}
@@ -1038,14 +1038,39 @@ $('#login-form').addEventListener('submit',async e=>{
   if(error) {message.textContent=/invalid login/i.test(error.message)?'That email and password don’t match.':'Couldn’t sign in: '+error.message;return;}
   await start();
 });
+$('#password-link').addEventListener('click',async e=>{
+  const box=$('#login-form [name=email]'), message=$('#login-message');
+  if(!box.value.trim()||!box.reportValidity()) {message.textContent='Type your email first.';box.focus();return;}
+  e.target.disabled=true;message.textContent='';
+  const {error}=await sb.auth.resetPasswordForEmail(box.value.trim(),{redirectTo:location.origin+'/'});
+  e.target.disabled=false;
+  message.textContent=error?'Couldn’t send the email: '+error.message:'If that email has a login, a link is on its way. Open it on this device.';
+});
+$('#password-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const f=e.target, message=$('#password-message'), send=f.querySelector('[type=submit]');
+  send.disabled=true;message.textContent='';
+  const {error}=await sb.auth.updateUser({password:f.password.value});
+  send.disabled=false;
+  if(error) {message.textContent='Couldn’t save that password: '+error.message;return;}
+  f.reset();
+  await start();
+});
 async function start() {
   try {await boot();}
   catch(err) {console.error(err);$('#noaccess-message').textContent='The lead desk couldn’t load. Check your connection and refresh the page.';show('noaccess');}
 }
 (async()=>{
+  // An emailed link (invite or new password) lands here with its details after the #.
+  const link=new URLSearchParams(location.hash.slice(1));
   try {
     const config=await (await fetch('/api/config')).json();
     sb=supabase.createClient(config.supabaseUrl,config.supabaseKey);
   } catch(err) {console.error(err);$('#noaccess-message').textContent='The lead desk couldn’t load. Refresh the page to try again.';show('noaccess');return;}
+  if(['invite','recovery'].includes(link.get('type'))&&(await sb.auth.getSession()).data.session) {show('password');return;}
   await start();
+  if(link.get('error')) {
+    history.replaceState(null,'',location.pathname);
+    $('#login-message').textContent='That link has expired or was already used. Ask for a new one below.';
+  }
 })();

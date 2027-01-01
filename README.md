@@ -27,6 +27,7 @@ later edits in the sheet do not reach the app. They can lack a postcode, visit t
 
 1. Run `migrations/0001_init.sql` on a new Supabase project. Turn off public sign-ups.
 2. Create the first login in Supabase Auth, then `insert into staff (email, name, role) values ('…', '…', 'admin')`.
+   Set Site URL and the redirect list in Supabase Auth to the live address, so emailed links open the app.
 3. Deploy both edge functions with JWT verification off (each checks its caller itself). `intake` needs the key fingerprint from step 5.
 4. The live project's public URL and key are the defaults in `api/config.js`. To use another project, set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in Vercel.
 5. Add the sheet script (its own Apps Script project, not the tracker's) and follow the note at the top of it. It makes its own key; only the key's SHA-256 fingerprint goes in `intake/index.ts`, so the key itself is never copied anywhere.

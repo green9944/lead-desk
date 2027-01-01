@@ -25,7 +25,17 @@
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
     <p id="login-message" class="statusline" role="alert"></p>
     <button type="submit" class="primary">Sign in</button>
-    <p class="small muted">Forgotten your password? Ask an admin for a new one.</p>
+    <p class="small muted">New here, or forgotten your password? Type your email above, then:</p>
+    <button type="button" id="password-link" class="secondary">Email me a link to choose a password</button>
+  </form>
+</div>
+<div id="password" class="gate" hidden>
+  <form id="password-form" class="panel stack">
+    <h1>Choose your password</h1>
+    <label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+    <p class="small muted">At least 10 characters.</p>
+    <p id="password-message" class="statusline" role="alert"></p>
+    <button type="submit" class="primary">Save and sign in</button>
   </form>
 </div>
 <div id="noaccess" class="gate" hidden><div class="panel stack"><h1>Lead desk</h1><p id="noaccess-message"></p><button type="button" data-action="signout">Sign out</button></div></div>
